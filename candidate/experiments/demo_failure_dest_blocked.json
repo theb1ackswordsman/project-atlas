@@ -1,0 +1,62 @@
+{
+  "id": "demo_failure_dest_blocked",
+  "name": "Demo Failure — Blocked Destination (Safe Return)",
+  "level": 1,
+  "description": "Obstacle placed on Processing Station B. Controller picks EM-01, detects no safe place IK, returns EM-01 to Station A, and retracts with 0 collisions.",
+  "workspace": {
+    "xMin": -0.75,
+    "xMax": 0.85,
+    "yMin": -0.80,
+    "yMax": 0.80,
+    "zMin": 0.0,
+    "zMax": 1.15
+  },
+  "initialJoints": [0, 0, 0, 0, 1.5707963267948966, 0],
+  "platforms": [
+    {
+      "id": "source_station",
+      "label": "Source Station A",
+      "role": "source",
+      "position": [0.46, -0.34, 0.02],
+      "size": [0.18, 0.18, 0.04],
+      "yaw": 0
+    },
+    {
+      "id": "destination_station",
+      "label": "Processing Station B (Blocked)",
+      "role": "destination",
+      "position": [0.46, 0.34, 0.02],
+      "size": [0.18, 0.18, 0.04],
+      "yaw": 0
+    }
+  ],
+  "objects": [
+    {
+      "id": "EM-01",
+      "name": "Energy Module 01",
+      "position": [0.46, -0.34, 0.08],
+      "yaw": 0,
+      "size": [0.07, 0.07, 0.08]
+    }
+  ],
+  "destination": {
+    "id": "destination_station",
+    "targetObjectId": "EM-01",
+    "position": [0.46, 0.34, 0.08],
+    "surfaceZ": 0.04,
+    "tolerance": 0.025,
+    "zTolerance": 0.012,
+    "yawTolerance": null
+  },
+  "obstacles": [
+    {
+      "id": "dest_blocker",
+      "type": "box",
+      "position": [0.46, 0.34, 0.25],
+      "size": [0.16, 0.16, 0.40],
+      "yaw": 0
+    }
+  ],
+  "sensorNoise": { "enabled": false, "maxPositionError": 0, "maxYawError": 0 },
+  "faultInjection": { "enabled": false, "gripperSlipAttempts": 0 }
+}
