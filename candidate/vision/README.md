@@ -1,15 +1,37 @@
-# Level 3 Workspace — Live Prompt-Driven Object Segmentation & Localization
+# Level 3 — Live Prompt-Driven Object Segmentation & Localization
 
-This directory is reserved for **Level 3 (Independent Computer Vision Task)** — open [`assessment/level-03/TASK.md`](../../assessment/level-03/TASK.md) for the full problem statement, constraints, and expected outputs.
+Hybrid async-VLM + high-FPS OpenCV pipeline under `candidate/vision/`.
 
-Level 3 is **independent of the ATLAS-6R simulator** and has **no automated `npm run validate` check** — it is evaluated live with an unseen video or frame stream, a plain-English object description, and an evaluator-supplied VLM/LLM API key.
+## Setup
+```bash
+py -m pip install -r candidate/vision/requirements.txt
+```
 
-## Suggested Layout
-- `grounder.*` — Pluggable async plain-English VLM/LLM grounding adapter (configured via `VISION_API_URL`, `VISION_API_KEY`, `VISION_MODEL`) + offline/mock test mode
-- `segmenter_tracker.*` — Fast local segmentation, mask propagation, morphological cleaning, and spatial geometry extractor
-- `runner.*` — CLI supporting `--prompt "<description>"` with both `--video <file>` and `--live <camera|frame_dir|stream>`
-- `test_and_benchmark.*` — Synthetic mask-geometry unit test + sample clip run + CPU FPS benchmark
-- `.env.example` — Template of environment variables for evaluator live API drop-in (never commit real API keys)
-- `out/` — Sample `tracks.jsonl` and `annotated.mp4` verification artifacts
+## Live API Configuration
+Set environment variables (see `.env.example`, never commit real keys):
+- `VISION_API_URL` (OpenAI-compatible `/v1/chat/completions` or Gemini `:generateContent`)
+- `VISION_API_KEY`
+- `VISION_MODEL`
+- Optional: `VISION_API_PROVIDER` (`auto` | `openai` | `gemini`), `VISION_BOX_FORMAT` (`auto` | `xywh_px` | `xyxy_px` | `xywh_norm` | `xyxy_norm` | `xy_1000` | `yx_1000`)
 
-Update this `README.md` with exact install and run commands so the evaluator can test your pipeline in under 2 minutes.
+The runner also reads `candidate/vision/.env` automatically. Exported shell variables take precedence.
+
+## Run
+```bash
+# Complete video file (uses live API if VISION_API_URL & VISION_API_KEY are set, else --mock)
+py candidate/vision/runner.py --video path/to/video.mp4 --prompt "the red coffee mug"
+
+# Live stream (webcam index 0 with multi-object discovery & click/key selection)
+py candidate/vision/runner.py --live 0 --prompt "held object" --show
+py candidate/vision/runner.py --live path/to/frames/ --prompt "the red box" --mock
+
+# HTTP/RTSP stream accepted by OpenCV (when supported by the installed build)
+py candidate/vision/runner.py --live "http://camera.example/video" --prompt "the person" --show
+```
+
+Outputs are written to `candidate/vision/out/tracks.jsonl` and `candidate/vision/out/annotated.mp4`.
+
+## Test & Benchmark
+```bash
+py candidate/vision/test_and_benchmark.py
+```
