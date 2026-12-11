@@ -55,30 +55,171 @@ function wrapAngle(a) {
   return x;
 }
 
-export function isSegmentFree(tools, fromJoints, toJoints, safetyMargin = 0.005) {
+function vecSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function vecAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+function vecDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function vecCross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function mat3Vec(A, v) {
+  return [
+    A[0][0] * v[0] + A[0][1] * v[1] + A[0][2] * v[2],
+    A[1][0] * v[0] + A[1][1] * v[1] + A[1][2] * v[2],
+    A[2][0] * v[0] + A[2][1] * v[1] + A[2][2] * v[2],
+  ];
+}
+function rotZ(a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [[c, -s, 0], [s, c, 0], [0, 0, 1]];
+}
+
+function obbOverlap(A, B) {
+  const axesA = [
+    [A.rotation[0][0], A.rotation[1][0], A.rotation[2][0]],
+    [A.rotation[0][1], A.rotation[1][1], A.rotation[2][1]],
+    [A.rotation[0][2], A.rotation[1][2], A.rotation[2][2]],
+  ];
+  const axesB = [
+    [B.rotation[0][0], B.rotation[1][0], B.rotation[2][0]],
+    [B.rotation[0][1], B.rotation[1][1], B.rotation[2][1]],
+    [B.rotation[0][2], B.rotation[1][2], B.rotation[2][2]],
+  ];
+  const tVec = vecSub(B.center, A.center);
+  const testAxes = [...axesA, ...axesB];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const c = vecCross(axesA[i], axesB[j]);
+      const n = Math.hypot(c[0], c[1], c[2]);
+      if (n > 1e-6) testAxes.push([c[0] / n, c[1] / n, c[2] / n]);
+    }
+  }
+  for (const axis of testAxes) {
+    const pA = A.halfExtents[0] * Math.abs(vecDot(axesA[0], axis)) + A.halfExtents[1] * Math.abs(vecDot(axesA[1], axis)) + A.halfExtents[2] * Math.abs(vecDot(axesA[2], axis));
+    const pB = B.halfExtents[0] * Math.abs(vecDot(axesB[0], axis)) + B.halfExtents[1] * Math.abs(vecDot(axesB[1], axis)) + B.halfExtents[2] * Math.abs(vecDot(axesB[2], axis));
+    if (pA + pB - Math.abs(vecDot(tVec, axis)) <= 0) return false;
+  }
+  return true;
+}
+
+function segToCylDist(a, b, cyl) {
+  const [cx, cy, cz] = cyl.position;
+  const zMin = cz - cyl.height * 0.5;
+  const zMax = cz + cyl.height * 0.5;
+  let best = Infinity;
+  for (let k = 0; k <= 8; k++) {
+    const t = k / 8;
+    const px = a[0] + (b[0] - a[0]) * t;
+    const py = a[1] + (b[1] - a[1]) * t;
+    const pz = a[2] + (b[2] - a[2]) * t;
+    const dr = Math.max(0, Math.hypot(px - cx, py - cy) - cyl.radius);
+    const dz = pz < zMin ? zMin - pz : (pz > zMax ? pz - zMax : 0);
+    const d = Math.hypot(dr, dz);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Check whether placing `targetObj` at `dest.position` overlaps any other object in `allObjects`.
+ */
+export function isPlacementSpotFree(dest, targetObj, allObjects) {
+  const placeObb = {
+    center: dest.position,
+    halfExtents: targetObj.size.map((s) => s * 0.5),
+    rotation: rotZ(dest.yaw ?? targetObj.yaw ?? 0),
+  };
+  for (const other of allObjects || []) {
+    if (other.id === targetObj.id) continue;
+    const otherObb = {
+      center: other.position,
+      halfExtents: (other.size || [0.07, 0.07, 0.08]).map((s) => s * 0.5),
+      rotation: rotZ(other.yaw || 0),
+    };
+    if (obbOverlap(placeObb, otherObb)) {
+      return { free: false, blockingObjectId: other.id };
+    }
+  }
+  return { free: true, blockingObjectId: null };
+}
+
+/**
+ * Check 110 mm open gripper jaws (along TCP Y-axis) against obstacles.
+ */
+export function isOpenJawFree(tools, joints, obstacles) {
+  if (!obstacles || obstacles.length === 0) return true;
+  const fk = tools.computeFK(joints).data;
+  const R_tcp = fk.tcp.orientation.rotationMatrix;
+  const jawCenter = vecAdd(fk.tcp.position, mat3Vec(R_tcp, [0, 0, -0.022]));
+  const jawObb = {
+    center: jawCenter,
+    halfExtents: [0.014, 0.055, 0.022],
+    rotation: R_tcp,
+  };
+  const yAxis = [R_tcp[0][1], R_tcp[1][1], R_tcp[2][1]];
+  const segA = vecSub(jawCenter, [yAxis[0] * 0.055, yAxis[1] * 0.055, yAxis[2] * 0.055]);
+  const segB = vecAdd(jawCenter, [yAxis[0] * 0.055, yAxis[1] * 0.055, yAxis[2] * 0.055]);
+
+  for (const obs of obstacles) {
+    if (obs.type === 'cylinder') {
+      if (segToCylDist(segA, segB, obs) < 0.018) return false;
+    } else {
+      const sz = obs.size || [0.1, 0.1, 0.1];
+      const boxObb = {
+        center: obs.position,
+        halfExtents: [sz[0] * 0.5, sz[1] * 0.5, sz[2] * 0.5],
+        rotation: rotZ(obs.yaw || 0),
+      };
+      if (obbOverlap(jawObb, boxObb)) return false;
+    }
+  }
+  return true;
+}
+
+export function isSegmentFree(tools, fromJoints, toJoints, safetyMargin = 0.005, openJawObstacles = null) {
   const res = tools.checkCollision(
     { fromJoints, toJoints },
     { safetyMargin }
   );
-  return Boolean(res.ok && res.data && !res.data.colliding);
+  if (!res.ok || !res.data || res.data.colliding) return false;
+  if (openJawObstacles && openJawObstacles.length > 0) {
+    let maxDq = 0;
+    for (let i = 0; i < 6; i++) maxDq = Math.max(maxDq, Math.abs(toJoints[i] - fromJoints[i]));
+    const steps = Math.max(2, Math.ceil(maxDq / 0.03));
+    for (let k = 0; k <= steps; k++) {
+      if (!isOpenJawFree(tools, lerpJoints(fromJoints, toJoints, k / steps), openJawObstacles)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
-export function isConfigFree(tools, joints, safetyMargin = 0.005) {
+export function isConfigFree(tools, joints, safetyMargin = 0.005, openJawObstacles = null) {
   const res = tools.checkCollision(joints, { safetyMargin });
-  return Boolean(res.ok && res.data && !res.data.colliding);
+  if (!res.ok || !res.data || res.data.colliding) return false;
+  if (openJawObstacles && openJawObstacles.length > 0) {
+    return isOpenJawFree(tools, joints, openJawObstacles);
+  }
+  return true;
 }
 
 /**
- * Find the first collision-free IK branch for a target pose.
+ * Find the first collision-free IK branch for a target pose, trying yawCandidates if provided.
  * @returns {number[] | null}
  */
-export function solveFreeIK(tools, targetPose, seedJoints, safetyMargin = 0.005) {
-  const ik = tools.solveIK(targetPose, { seedJoints });
-  if (!ik.ok || !ik.data) return null;
-  const solutions = ik.data.allSolutions || [{ joints: ik.data.joints }];
-  for (const sol of solutions) {
-    if (isConfigFree(tools, sol.joints, safetyMargin)) {
-      return sol.joints;
+export function solveFreeIK(tools, targetPose, seedJoints, safetyMargin = 0.005, openJawObstacles = null) {
+  const yaws = targetPose.yawCandidates && targetPose.yawCandidates.length > 0
+    ? targetPose.yawCandidates
+    : [targetPose.yaw ?? 0];
+
+  for (const yaw of yaws) {
+    const ik = tools.solveIK({ position: targetPose.position, yaw }, { seedJoints });
+    if (!ik.ok || !ik.data) continue;
+    const solutions = ik.data.allSolutions || [{ joints: ik.data.joints }];
+    for (const sol of solutions) {
+      if (isConfigFree(tools, sol.joints, safetyMargin, openJawObstacles)) {
+        return sol.joints;
+      }
     }
   }
   return null;
@@ -155,17 +296,17 @@ function buildCartesianDetourCandidates(pStart, pGoal, yawMid, workspace) {
  * Try connecting qStart -> qGoal via a small list of pose waypoints.
  * Returns joint path [qStart, ..., qGoal] or null.
  */
-function tryPoseWaypoints(tools, qStart, qGoal, poseWaypoints, safetyMargin) {
+function tryPoseWaypoints(tools, qStart, qGoal, poseWaypoints, safetyMargin, openJawObstacles) {
   const path = [qStart];
   let prevQ = qStart;
   for (const pose of poseWaypoints) {
-    const qNext = solveFreeIK(tools, pose, prevQ, safetyMargin);
+    const qNext = solveFreeIK(tools, pose, prevQ, safetyMargin, openJawObstacles);
     if (!qNext) return null;
-    if (!isSegmentFree(tools, prevQ, qNext, safetyMargin)) return null;
+    if (!isSegmentFree(tools, prevQ, qNext, safetyMargin, openJawObstacles)) return null;
     path.push(qNext);
     prevQ = qNext;
   }
-  if (!isSegmentFree(tools, prevQ, qGoal, safetyMargin)) return null;
+  if (!isSegmentFree(tools, prevQ, qGoal, safetyMargin, openJawObstacles)) return null;
   path.push(qGoal);
   return path;
 }
@@ -177,6 +318,7 @@ function rrtConnect(tools, qStart, qGoal, rng, options = {}) {
   const safetyMargin = options.safetyMargin ?? 0.005;
   const maxIter = options.maxIter ?? 1200;
   const stepSize = options.stepSize ?? 0.45; // rad in joint space
+  const openJawObstacles = options.openJawObstacles || null;
 
   const treeA = [{ q: qStart, parent: -1 }];
   const treeB = [{ q: qGoal, parent: -1 }];
@@ -223,7 +365,7 @@ function rrtConnect(tools, qStart, qGoal, rng, options = {}) {
     if (d < 1e-6) return { status: 'reached', idx };
 
     const qNew = d <= stepSize ? target : lerpJoints(qNear, target, stepSize / d);
-    if (!isSegmentFree(tools, qNear, qNew, safetyMargin)) {
+    if (!isSegmentFree(tools, qNear, qNew, safetyMargin, openJawObstacles)) {
       return { status: 'trapped', idx };
     }
     const newIdx = tree.length;
@@ -267,7 +409,7 @@ function rrtConnect(tools, qStart, qGoal, rng, options = {}) {
         const full = swapped
           ? [...pathB, ...pathA.slice(0, -1).reverse()]
           : [...pathA, ...pathB.slice(0, -1).reverse()];
-        return shortcutPath(tools, full, safetyMargin);
+        return shortcutPath(tools, full, safetyMargin, openJawObstacles);
       }
     }
     swapped = !swapped;
@@ -279,7 +421,7 @@ function rrtConnect(tools, qStart, qGoal, rng, options = {}) {
 /**
  * Greedy deterministic path shortcutting to remove redundant RRT zig-zags.
  */
-function shortcutPath(tools, path, safetyMargin) {
+function shortcutPath(tools, path, safetyMargin, openJawObstacles) {
   if (path.length <= 2) return path;
   let current = [...path];
   let improved = true;
@@ -287,7 +429,7 @@ function shortcutPath(tools, path, safetyMargin) {
     improved = false;
     for (let i = 0; i < current.length - 2; i++) {
       for (let j = current.length - 1; j > i + 1; j--) {
-        if (isSegmentFree(tools, current[i], current[j], safetyMargin)) {
+        if (isSegmentFree(tools, current[i], current[j], safetyMargin, openJawObstacles)) {
           current = [...current.slice(0, i + 1), ...current.slice(j)];
           improved = true;
           break;
@@ -300,40 +442,40 @@ function shortcutPath(tools, path, safetyMargin) {
 }
 
 /**
- * Plan a collision-free joint-space trajectory from `qStart` to `qGoal`.
+ * Plan a collision-free joint-space trajectory from `qStart` to `qGoal`
+ * trying a descending list of transit safety margins (default [25mm, 10mm, 3mm]).
  *
  * @param {object} tools
  * @param {number[]} qStart
  * @param {number[]} qGoal
- * @param {{ workspace?: object, rng?: () => number, safetyMargin?: number, yawHint?: number }} [options]
- * @returns {number[][] | null} Array of joint configurations [qStart, ..., qGoal]
+ * @param {{ workspace?: object, rng?: () => number, transitMargins?: number[], yawHint?: number, openJawObstacles?: object[] }} [options]
+ * @returns {{ path: number[][], usedMargin: number } | null}
  */
 export function planJointPath(tools, qStart, qGoal, options = {}) {
-  const safetyMargin = options.safetyMargin ?? 0.003;
+  const margins = options.transitMargins || [0.025, 0.010, 0.003];
   const rng = options.rng || createSeededRng(42);
   const yawHint = options.yawHint ?? 0;
+  const openJawObstacles = options.openJawObstacles || null;
 
-  // 1. Direct joint-space move
-  if (isSegmentFree(tools, qStart, qGoal, safetyMargin)) {
-    return [qStart, qGoal];
-  }
-
-  // 2. Geometry-derived 1-2 waypoint Cartesian detours
   const pStart = tools.computeFK(qStart).data.tcp.position;
   const pGoal = tools.computeFK(qGoal).data.tcp.position;
   const candidates = buildCartesianDetourCandidates(pStart, pGoal, yawHint, options.workspace);
-  for (const wps of candidates) {
-    const path = tryPoseWaypoints(tools, qStart, qGoal, wps, safetyMargin);
-    if (path) return path;
-  }
 
-  // 3. General seeded RRT-Connect fallback
-  const rrtPath = rrtConnect(tools, qStart, qGoal, rng, { safetyMargin });
-  if (rrtPath) return rrtPath;
+  for (const margin of margins) {
+    // 1. Direct joint-space move
+    if (isSegmentFree(tools, qStart, qGoal, margin, openJawObstacles)) {
+      return { path: [qStart, qGoal], usedMargin: margin };
+    }
 
-  // 4. Retry RRT-Connect with zero extra margin if 3 mm was too strict
-  if (safetyMargin > 0) {
-    return rrtConnect(tools, qStart, qGoal, rng, { safetyMargin: 0, maxIter: 1500 });
+    // 2. Geometry-derived 1-2 waypoint Cartesian detours
+    for (const wps of candidates) {
+      const path = tryPoseWaypoints(tools, qStart, qGoal, wps, margin, openJawObstacles);
+      if (path) return { path, usedMargin: margin };
+    }
+
+    // 3. General seeded RRT-Connect fallback at this margin
+    const rrtPath = rrtConnect(tools, qStart, qGoal, rng, { safetyMargin: margin, openJawObstacles });
+    if (rrtPath) return { path: rrtPath, usedMargin: margin };
   }
 
   return null;

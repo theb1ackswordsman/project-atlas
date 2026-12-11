@@ -384,7 +384,7 @@ async function main() {
     const res = await executeCandidateController({ scenario: sc, seed, repoRoot: REPO_ROOT });
     const fc = checkFramesIndependently(sc, res.frames, 0.025);
     console.log(
-      `${sc.id}: simPass=${res.missionStatus.success} | openJawHits=${fc.openJawCollisions} | placeOverlap=${fc.placementOverlaps.length} | minTransitClr=${fc.minTransitClearance?.toFixed(4)}m | graspYawErr=${fc.graspYawErrorRad !== null ? (fc.graspYawErrorRad * 180 / Math.PI).toFixed(2) + 'deg' : 'n/a'}`
+      `${sc.id}: simPass=${res.missionStatus.success} | margins=${res.controllerResult?.approachMarginMm ?? '?'}/${res.controllerResult?.transferMarginMm ?? '?'}mm | openJawHits=${fc.openJawCollisions} | placeOverlap=${fc.placementOverlaps.length} | minTransitClr=${fc.minTransitClearance?.toFixed(4)}m | graspYawErr=${fc.graspYawErrorRad !== null ? (fc.graspYawErrorRad * 180 / Math.PI).toFixed(2) + 'deg' : 'n/a'}`
     );
     if (sc.id !== 'custom_dual_gate') {
       baselineMetrics.push(res.missionStatus.metrics);
@@ -400,26 +400,32 @@ async function main() {
   console.log('\n=== PART B: 200 Seeded Random Layouts Stress Test ===');
   const counts = {
     total: 200,
-    invalidLayout: 0,
+    noTopdownSolutionFound: 0,
     validLayoutPass: 0,
+    correctRefusals: 0,
     controllerFailed: 0,
     unknownPlanFailure: 0,
   };
   const stageFailures = {};
   const independentIssues = { openJawHits: 0, placeOverlaps: 0, transitBelow25mm: 0, graspYawMisaligned: 0 };
+  const marginStats = { approach: {}, transfer: {} };
 
   for (let i = 0; i < 200; i++) {
     const seed = 1000 + i;
     const sc = generateRandomScenario(i);
     const validity = classifyLayoutValidity(sc);
     if (!validity.valid) {
-      counts.invalidLayout++;
+      counts.noTopdownSolutionFound++;
       continue;
     }
 
     const res = await executeCandidateController({ scenario: sc, seed, repoRoot: REPO_ROOT });
     if (res.missionStatus.success) {
       counts.validLayoutPass++;
+      const aM = String(res.controllerResult?.approachMarginMm ?? 'unknown');
+      const tM = String(res.controllerResult?.transferMarginMm ?? 'unknown');
+      marginStats.approach[aM] = (marginStats.approach[aM] || 0) + 1;
+      marginStats.transfer[tM] = (marginStats.transfer[tM] || 0) + 1;
       const fc = checkFramesIndependently(sc, res.frames, 0.025);
       if (fc.openJawCollisions > 0) independentIssues.openJawHits++;
       if (fc.placementOverlaps.length > 0) independentIssues.placeOverlaps++;
@@ -430,11 +436,14 @@ async function main() {
         ? res.controllerResult.error
         : (res.controllerResult?.error?.code || res.missionStatus.reason);
 
+      const isCorrectRefusal = errMsg.startsWith('Placement spot overlaps object');
       const isPlanningGap =
         errMsg.includes('Failed to plan') ||
         errMsg.includes('Failed to find collision-free');
 
-      if (isPlanningGap) {
+      if (isCorrectRefusal) {
+        counts.correctRefusals++;
+      } else if (isPlanningGap) {
         counts.unknownPlanFailure++;
       } else {
         counts.controllerFailed++;
@@ -451,6 +460,7 @@ async function main() {
   }
 
   console.log('Summary:', JSON.stringify(counts, null, 2));
+  console.log('Transit margins used (mm):', JSON.stringify(marginStats, null, 2));
   console.log('Failures by stage:', JSON.stringify(stageFailures, null, 2));
   console.log('Independent frame issues on passing runs:', JSON.stringify(independentIssues, null, 2));
 }

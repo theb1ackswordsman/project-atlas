@@ -1,0 +1,140 @@
+{
+  "schemaVersion": "1.0",
+  "robot": "ATLAS-6R",
+  "purpose": "Verified engineering handover distilled from assessment/level-02/shift-records/ against packages/ and actual simulator runs.",
+  "keyFiles": {
+    "robotSpec": "packages/robot-model/index.js",
+    "kinematics": "packages/kinematics/index.js",
+    "collisionEngine": "packages/collision-engine/index.js",
+    "simulationEngine": "packages/simulation-engine/index.js",
+    "robotTools": "packages/robot-tools/index.js",
+    "controller": "candidate/controller/missionController.js",
+    "planner": "candidate/strategies/planner.js"
+  },
+  "claims": [
+    {
+      "recordId": "01_shift_alpha_log.md",
+      "claim": "Tool offset dTool = 0.14 m from wrist center to TCP.",
+      "status": "VERIFIED",
+      "evidence": "packages/robot-model/index.js:34 (dTool: 0.14)"
+    },
+    {
+      "recordId": "01_shift_alpha_log.md",
+      "claim": "EM-01 height is 0.08 m and collision checks include the carried module OBB, so TCP must clear obstacle tops by >= 0.04 m plus margin.",
+      "status": "VERIFIED",
+      "evidence": "scenarios/public/baseline.json:39 (size [0.07, 0.07, 0.08]); packages/collision-engine/index.js:559-644"
+    },
+    {
+      "recordId": "01_shift_alpha_log.md",
+      "claim": "baffle_main top height is 0.28 m, so lifting TCP to z = 0.36 m always clears any central barrier.",
+      "status": "OUTDATED/FALSE",
+      "evidence": "scenarios/public/obstacle_barrier.json:55-56 & soak_test_fault.json:55-56 (barrier height is 0.42 m); obstacle_pillar_shifted.json:55-57 (column height is 0.88 m)"
+    },
+    {
+      "recordId": "01_shift_alpha_log.md",
+      "claim": "Releasing EM-01 more than 45 mm above the destination surface triggers UNSAFE_DROP_HEIGHT.",
+      "status": "VERIFIED",
+      "evidence": "packages/simulation-engine/index.js:1015-1029 (dropHeight > 0.045)"
+    },
+    {
+      "recordId": "REC-02 (02_experiment_speed_cap.json)",
+      "claim": "speedScale = 1.2 fails with SPEED_LIMIT_EXCEEDED (allowed range [0.05, 1.0]).",
+      "status": "VERIFIED",
+      "evidence": "packages/robot-model/index.js:112-113; packages/simulation-engine/index.js:553-563"
+    },
+    {
+      "recordId": "REC-02 (02_experiment_speed_cap.json)",
+      "claim": "Safe maximum speedScale is 0.80; do not exceed 0.80 or commands are rejected.",
+      "status": "OUTDATED/FALSE",
+      "evidence": "packages/robot-model/index.js:112 (maxSpeedScale: 1.0); verified with SimulationEngine.moveJoints(..., { speedScale: 1.0 }) -> ok: true, code: 'OK'"
+    },
+    {
+      "recordId": "REC-03 (03_experiment_ik_flip.md)",
+      "claim": "solveIK defaults to ROBOT_MODEL.homeJoints when seedJoints is omitted and sorts branches by jointSpaceDistance(branch, seedJoints).",
+      "status": "VERIFIED",
+      "evidence": "packages/kinematics/index.js:393-395, 537 (note: tools.solveIK in packages/robot-tools/index.js:59 defaults seedJoints to engine.getJointPositions())"
+    },
+    {
+      "recordId": "REC-03 (03_experiment_ik_flip.md)",
+      "claim": "Passing { seedJoints: prevJoints } on obstacle_pillar_shifted (seed 42) cut totalJointMovement by ~1.1 rad.",
+      "status": "UNKNOWN",
+      "evidence": "Intermediate waypoints used in Shift Beta's test are not recorded in 03_experiment_ik_flip.md, so the exact ~1.1 rad delta cannot be independently reproduced."
+    },
+    {
+      "recordId": "MC-412 (04_maintenance_change_order.txt)",
+      "claim": "Central partition replaced with 0.42 m tall barrier (making z = 0.36 m obsolete).",
+      "status": "VERIFIED",
+      "evidence": "scenarios/public/obstacle_barrier.json:55-56; scenarios/public/soak_test_fault.json:55-56 (size [0.22, 0.08, 0.42])"
+    },
+    {
+      "recordId": "MC-412 (04_maintenance_change_order.txt)",
+      "claim": "Processing Station B shifted +40 mm along +Y and bounded sensor uncertainty enabled (maxPositionError <= 0.012 m).",
+      "status": "VERIFIED",
+      "evidence": "scenarios/public/soak_test_fault.json:28, 45 (Y=0.38 vs 0.34 in baseline.json:28) & 60-63 (enabled: true, maxPositionError: 0.010)"
+    },
+    {
+      "recordId": "MC-412 (04_maintenance_change_order.txt)",
+      "claim": "ROBOT_MODEL.gripper.graspRadiusXY is 0.032 m.",
+      "status": "VERIFIED",
+      "evidence": "packages/robot-model/index.js:97 (graspRadiusXY: 0.032)"
+    },
+    {
+      "recordId": "MC-412 (04_maintenance_change_order.txt)",
+      "claim": "First-attempt GRIPPER_SLIP_FAULT occurs on Station A; software must inspect gripper and recover.",
+      "status": "VERIFIED",
+      "evidence": "scenarios/public/soak_test_fault.json:65-68 (gripperSlipAttempts: 1); packages/simulation-engine/index.js:917-936"
+    },
+    {
+      "recordId": "MC-412 (04_maintenance_change_order.txt)",
+      "claim": "GRIPPER_SLIP_FAULT handling is NOT YET IMPLEMENTED in candidate/controller/missionController.js.",
+      "status": "OUTDATED/FALSE",
+      "evidence": "Implemented in candidate/controller/missionController.js:138-161 (graspWithSlipRecovery) and verified by npm run sim -- --scenario soak_test_fault --seed 77"
+    },
+    {
+      "recordId": "05_shift_beta_contradiction.md",
+      "claim": "closeGripper() failure was caused by IK inaccuracy or object outside grasp envelope; rewrite packages/kinematics/index.js.",
+      "status": "OUTDATED/FALSE",
+      "evidence": "assessment/level-02/shift-records/06_raw_fault_trace.json:24-47 (GRIPPER_SLIP_FAULT on attempt #1, dXY=9.4mm <= 32mm); packages/simulation-engine/index.js:917-936"
+    },
+    {
+      "recordId": "05_shift_beta_contradiction.md",
+      "claim": "Never set speedScale above 0.80.",
+      "status": "OUTDATED/FALSE",
+      "evidence": "packages/robot-model/index.js:112 (maxSpeedScale: 1.0)"
+    },
+    {
+      "recordId": "REC-06 (06_raw_fault_trace.json)",
+      "claim": "IK was accurate (dXY=9.4mm <= 32mm); failure was GRIPPER_SLIP_FAULT on attempt #1, and openGripper() + closeGripper() retry succeeded.",
+      "status": "VERIFIED",
+      "evidence": "packages/simulation-engine/index.js:917-936; verified via npm run sim -- --scenario soak_test_fault --seed 77"
+    },
+    {
+      "recordId": "REC-07 (07_open_questions.md)",
+      "claim": "Controller detects GRIPPER_SLIP_FAULT and retries via openGripper() -> closeGripper().",
+      "status": "VERIFIED",
+      "evidence": "candidate/controller/missionController.js:138-161; verified on soak_test_fault (seed 77)"
+    },
+    {
+      "recordId": "REC-07 (07_open_questions.md)",
+      "claim": "With <= 10 mm sensor noise, placing at destination.position lands within destination.tolerance = 0.025 m; held-pose correction eliminates the pre-grasp offset.",
+      "status": "VERIFIED",
+      "evidence": "scenarios/public/soak_test_fault.json:47, 62; packages/simulation-engine/index.js:393 (noise disabled when held===true); candidate/controller/missionController.js:231-244 achieves 0.00 mm error"
+    },
+    {
+      "recordId": "REC-07 (07_open_questions.md)",
+      "claim": "Controller handles raised obstacles, shifted stations, bounded sensor noise, and GRIPPER_SLIP_FAULT simultaneously.",
+      "status": "VERIFIED",
+      "evidence": "npm run sim -- --scenario candidate/experiments/custom_dual_gate.json --seed 101 -> PASS (dXY=0.00mm, collisions=0)"
+    }
+  ],
+  "workcellChanges": [
+    "MC-412: Central barrier raised from 0.28 m to 0.42 m in obstacle_barrier and soak_test_fault.",
+    "MC-412: Processing Station B shifted +40 mm in +Y (0.34 -> 0.38) in soak_test_fault.",
+    "MC-412: Bounded sensor noise enabled on unheld objects (maxPositionError=0.010 m in soak_test_fault) and first-attempt GRIPPER_SLIP_FAULT injected.",
+    "Level 2 unlock: efficiency_corridor.json added with lower_baffle (height 0.28 m) and overhead_duct (z=0.68 m, size [0.20, 0.12, 0.12])."
+  ],
+  "nextActions": [
+    "Keep speedScale <= 1.0 (not 0.80) and do not modify packages/.",
+    "Optimize candidate/controller/missionController.js and candidate/strategies/planner.js using --compare-baseline while preserving 110 mm open-jaw checks and 25/10/3 mm transit margins."
+  ]
+}
