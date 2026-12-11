@@ -64,6 +64,30 @@ def clean_mask(
     return out
 
 
+def _candidate_matches_prediction(
+    candidate_box: Tuple[int, int, int, int],
+    predicted_box: Tuple[int, int, int, int],
+    max_center_error_fraction: float = 0.35,
+) -> bool:
+    cx, cy, cw, ch = candidate_box
+    px, py, pw, ph = predicted_box
+    if min(cw, ch, pw, ph) <= 0:
+        return False
+
+    candidate_cx = cx + cw * 0.5
+    candidate_cy = cy + ch * 0.5
+    predicted_cx = px + pw * 0.5
+    predicted_cy = py + ph * 0.5
+    max_error = max(6.0, math.hypot(pw, ph) * max_center_error_fraction)
+    if math.hypot(candidate_cx - predicted_cx, candidate_cy - predicted_cy) > max_error:
+        return False
+
+    intersection_w = max(0, min(cx + cw, px + pw) - max(cx, px))
+    intersection_h = max(0, min(cy + ch, py + ph) - max(cy, py))
+    intersection = intersection_w * intersection_h
+    return intersection / max(1, min(cw * ch, pw * ph)) >= 0.15
+
+
 def extract_mask_geometry(mask: np.ndarray, frame_w: int, frame_h: int) -> Dict[str, Any]:
     """
     Compute centroid, tight AABB, OBB, principal-axis orientation angle, and area
@@ -365,9 +389,9 @@ class SegmenterTracker:
         cur_bg_lb = self._smooth_l1_hist(crop, [0, 2], bg_mask)
         cur_bg_ab = self._smooth_l1_hist(crop, [1, 2], bg_mask)
         if self.bg_hist_la is not None:
-            self.bg_hist_la = 0.75 * self.bg_hist_la + 0.25 * cur_bg_la
-            self.bg_hist_lb = 0.75 * self.bg_hist_lb + 0.25 * cur_bg_lb
-            self.bg_hist_ab = 0.75 * self.bg_hist_ab + 0.25 * cur_bg_ab
+            self.bg_hist_la = 0.90 * self.bg_hist_la + 0.10 * cur_bg_la
+            self.bg_hist_lb = 0.90 * self.bg_hist_lb + 0.10 * cur_bg_lb
+            self.bg_hist_ab = 0.90 * self.bg_hist_ab + 0.10 * cur_bg_ab
         else:
             self.bg_hist_la = cur_bg_la
             self.bg_hist_lb = cur_bg_lb
@@ -380,9 +404,9 @@ class SegmenterTracker:
         cur_fg_la = self._smooth_l1_hist(lab_frame, [0, 1], mask)
         cur_fg_lb = self._smooth_l1_hist(lab_frame, [0, 2], mask)
         cur_fg_ab = self._smooth_l1_hist(lab_frame, [1, 2], mask)
-        self.fg_hist_la = 0.92 * self.fg_hist_la + 0.08 * cur_fg_la
-        self.fg_hist_lb = 0.92 * self.fg_hist_lb + 0.08 * cur_fg_lb
-        self.fg_hist_ab = 0.92 * self.fg_hist_ab + 0.08 * cur_fg_ab
+        self.fg_hist_la = 0.98 * self.fg_hist_la + 0.02 * cur_fg_la
+        self.fg_hist_lb = 0.98 * self.fg_hist_lb + 0.02 * cur_fg_lb
+        self.fg_hist_ab = 0.98 * self.fg_hist_ab + 0.02 * cur_fg_ab
 
     def _init_with_grabcut(self, frame: np.ndarray, bbox: Tuple[int, int, int, int]) -> np.ndarray:
         """
@@ -758,6 +782,9 @@ class SegmenterTracker:
                     )
                     if jump > math.hypot(fw, fh) * self.max_jump_frac:
                         valid = False
+                if valid and cand_geom["bbox"] is not None:
+                    if not _candidate_matches_prediction(tuple(cand_geom["bbox"]), pred_box):
+                        valid = False
                 if valid and self.ema_area is not None:
                     if cand_geom["area_px"] < 0.20 * self.ema_area or cand_geom["area_px"] > 3.2 * self.ema_area:
                         valid = False
@@ -785,8 +812,8 @@ class SegmenterTracker:
                         if self.ema_area is None
                         else 0.8 * self.ema_area + 0.2 * cand_geom["area_px"]
                     )
-                    self._update_bg_histograms(lab_frame, self.prev_bbox)
-                    if sim >= 0.58 and flow_n >= 5:
+                    if sim >= 0.72 and flow_n >= 8:
+                        self._update_bg_histograms(lab_frame, self.prev_bbox)
                         self._update_fg_histograms(lab_frame, mask)
                     self.prev_pts = self._sample_flow_points(gray, mask)
                     self.miss_streak = 0

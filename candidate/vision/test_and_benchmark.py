@@ -154,6 +154,42 @@ def test_async_adapter_and_catchup():
     print(f"[PASS] Stage (e): async non-blocking (median={med_dt:.2f}ms, max_catchup={max_dt:.2f}ms) + catch-up + box formats")
 
 
+def test_watch_tracking_under_glare():
+    def make_frame(watch_x: int, glare: bool) -> np.ndarray:
+        frame = np.full((480, 640, 3), 205, dtype=np.uint8)
+        cv2.ellipse(frame, (340, 240), (155, 62), 0, 0, 360, (130, 165, 190), -1)
+        cv2.rectangle(frame, (watch_x - 28, 220), (watch_x + 28, 260), (18, 20, 24), -1)
+        cv2.rectangle(frame, (watch_x - 38, 233), (watch_x - 28, 247), (30, 32, 35), -1)
+        cv2.rectangle(frame, (watch_x + 28, 233), (watch_x + 38, 247), (30, 32, 35), -1)
+        cv2.rectangle(frame, (420, 220), (476, 260), (22, 23, 26), -1)
+        if glare:
+            cv2.ellipse(frame, (watch_x, 230), (15, 8), -25, 0, 360, (245, 245, 245), -1)
+        return frame
+
+    tracker = SegmenterTracker(
+        AsyncGrounderWorker(MockGrounder()),
+        reground_interval_ms=1e9,
+    )
+    tracker.manual_roi_mode = True
+    tracker.process_frame(make_frame(290, False), 0.0, "black watch")
+    tracker._catch_up_from_grounding(0, (252, 210, 76, 60))
+
+    centroid_errors = []
+    for idx in range(1, 22):
+        target_x = 290 + idx * 4
+        result = tracker.process_frame(
+            make_frame(target_x, idx >= 4),
+            idx * 33.3,
+            "black watch",
+        )
+        if result["centroid_px"] is not None:
+            centroid_errors.append(abs(result["centroid_px"][0] - target_x))
+
+    assert len(centroid_errors) == 21
+    assert max(centroid_errors) < 8.0
+    print("[PASS] Glare sequence kept the selected watch locked")
+
+
 def run_fps_benchmark():
     w, h = 640, 480
     frames = [(make_scene_frame(w, h, (160 + (i % 60) * 5, 220)), i * 33.3) for i in range(120)]
@@ -180,4 +216,5 @@ if __name__ == "__main__":
     test_rotated_shape()
     test_video_and_live_with_state_transitions()
     test_async_adapter_and_catchup()
+    test_watch_tracking_under_glare()
     run_fps_benchmark()

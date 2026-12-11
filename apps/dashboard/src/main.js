@@ -8,6 +8,7 @@
 import { SimulationEngine, DEFAULT_BASELINE_SCENARIO } from '../../../packages/simulation-engine/index.js';
 import { createRobotTools } from '../../../packages/robot-tools/index.js';
 import { runMission } from '../../../candidate/controller/missionController.js';
+import { runMission as runCollisionDemo } from '../../../candidate/experiments/collision_demo_controller.js';
 import * as blackBoxStore from '../../../candidate/black-box/store.js';
 import { AtlasScene3D } from './scene3d.js';
 
@@ -241,7 +242,17 @@ async function runCandidateMission() {
     // Fallback to direct in-browser JS execution
   }
 
-  if (useServerRunner) {
+  if (sc.id === 'demo_collision_showcase') {
+    const tools = createRobotTools(currentEngine);
+    try {
+      await runCollisionDemo(tools, { scenarioId: sc.id, seed });
+    } catch (err) {
+      runtimeError = err;
+    }
+    status = currentEngine.getMissionStatus();
+    logs = currentEngine.getExecutionLogs();
+    playbackFrames = currentEngine.getFrames();
+  } else if (useServerRunner) {
     try {
       const resp = await fetch('/api/run-controller', {
         method: 'POST',
@@ -319,6 +330,15 @@ async function runCandidateMission() {
 function finishPlaybackBanner(status, runtimeError) {
   if (runtimeError) {
     setExecState('pill-fail', 'ERROR', `Controller threw: ${runtimeError.message}`);
+  } else if (
+    currentEngine?.getScenario()?.id === 'demo_collision_showcase' &&
+    status.metrics.collisionCount > 0
+  ) {
+    setExecState(
+      'pill-fail',
+      'DEMO ONLY',
+      `Expected collision detected and halted (${status.metrics.collisionCount} event). Not an L1 pass.`
+    );
   } else if (status.success) {
     setExecState('pill-pass', 'PASS', `Mission complete in ${status.metrics.simTime.toFixed(3)}s.`);
   } else {

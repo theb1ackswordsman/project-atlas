@@ -8,7 +8,11 @@ import numpy as np
 import cv2
 
 from grounder import MockGrounder, normalize_bbox
-from segmenter_tracker import clean_mask, extract_mask_geometry
+from segmenter_tracker import (
+    _candidate_matches_prediction,
+    clean_mask,
+    extract_mask_geometry,
+)
 
 
 def test_box_normalization():
@@ -76,7 +80,17 @@ def test_mock_grounder():
     print("[PASS] test_mock_grounder")
 
 
+def test_prediction_guard_rejects_nearby_lookalike():
+    predicted = (100, 100, 60, 40)
+    glare_shrunk_target = (110, 106, 36, 26)
+    nearby_lookalike = (150, 100, 60, 40)
+    assert _candidate_matches_prediction(glare_shrunk_target, predicted)
+    assert not _candidate_matches_prediction(nearby_lookalike, predicted)
+    print("[PASS] test_prediction_guard_rejects_nearby_lookalike")
+
+
 if __name__ == "__main__":
     test_box_normalization()
     test_rotated_shape_geometry()
     test_mock_grounder()
+    test_prediction_guard_rejects_nearby_lookalike()
