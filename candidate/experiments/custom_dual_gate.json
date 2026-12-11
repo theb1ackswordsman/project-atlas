@@ -1,0 +1,76 @@
+{
+  "id": "custom_dual_gate",
+  "name": "Level 1 Custom — Dual Inner Pillar & Angled Barrier",
+  "level": 1,
+  "description": "Custom obstacle layout combining an inner tall pillar, an angled mid-corridor barrier, shifted stations, bounded sensor noise, and a transient gripper slip fault.",
+  "workspace": {
+    "xMin": -0.75,
+    "xMax": 0.85,
+    "yMin": -0.80,
+    "yMax": 0.80,
+    "zMin": 0.0,
+    "zMax": 1.15
+  },
+  "initialJoints": [0, 0, 0, 0, 1.5707963267948966, 0],
+  "platforms": [
+    {
+      "id": "source_station",
+      "label": "Source Station A",
+      "role": "source",
+      "position": [0.52, -0.36, 0.02],
+      "size": [0.18, 0.18, 0.04],
+      "yaw": 0
+    },
+    {
+      "id": "destination_station",
+      "label": "Processing Station B",
+      "role": "destination",
+      "position": [0.42, 0.36, 0.02],
+      "size": [0.18, 0.18, 0.04],
+      "yaw": 0
+    }
+  ],
+  "objects": [
+    {
+      "id": "EM-01",
+      "name": "Energy Module 01",
+      "position": [0.52, -0.36, 0.08],
+      "yaw": -0.4,
+      "size": [0.07, 0.07, 0.08]
+    }
+  ],
+  "destination": {
+    "id": "destination_station",
+    "targetObjectId": "EM-01",
+    "position": [0.42, 0.36, 0.08],
+    "surfaceZ": 0.04,
+    "tolerance": 0.025,
+    "zTolerance": 0.012,
+    "yawTolerance": null
+  },
+  "obstacles": [
+    {
+      "id": "inner_rack",
+      "type": "box",
+      "position": [0.24, 0.0, 0.24],
+      "size": [0.12, 0.12, 0.48],
+      "yaw": 0
+    },
+    {
+      "id": "outer_angled_barrier",
+      "type": "box",
+      "position": [0.58, 0.02, 0.22],
+      "size": [0.18, 0.08, 0.44],
+      "yaw": 0.25
+    }
+  ],
+  "sensorNoise": {
+    "enabled": true,
+    "maxPositionError": 0.010,
+    "maxYawError": 0.08
+  },
+  "faultInjection": {
+    "enabled": true,
+    "gripperSlipAttempts": 1
+  }
+}
